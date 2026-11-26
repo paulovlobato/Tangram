@@ -54,6 +54,7 @@ export function ViewTabs({
     }
 
     const webview = state.get("webview");
+    if (!webview) return;
     if (webview.is_loading) {
       onStopLoading();
     } else {
@@ -117,10 +118,21 @@ export function ViewTabs({
   button_add_tab.connect("clicked", onNewTab);
 
   function updateButtons(webview) {
+    if (!webview) {
+      button_back_top.sensitive = false;
+      button_back_bottom.sensitive = false;
+      button_forward_top.sensitive = false;
+      button_forward_bottom.sensitive = false;
+      button_reload_top.sensitive = false;
+      button_reload_top.icon_name = "view-refresh-symbolic";
+      return;
+    }
+
     button_back_top.sensitive = webview.can_go_back();
     button_back_bottom.sensitive = webview.can_go_back();
     button_forward_top.sensitive = webview.can_go_forward();
     button_forward_bottom.sensitive = webview.can_go_forward();
+    button_reload_top.sensitive = true;
     const icon_name = webview.is_loading
       ? "process-stop-symbolic"
       : "view-refresh-symbolic";
@@ -144,9 +156,12 @@ export function ViewTabs({
       }
     }
 
-    updateButtons(webview);
+    if (!webview) {
+      updateButtons(null);
+      return;
+    }
 
-    if (!webview) return;
+    updateButtons(webview);
 
     // https://gjs-docs.gnome.org/webkit240~4.0_api/webkit2.backforwardlist#signal-changed
     backForwardListChangedHandlerId = webview

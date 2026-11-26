@@ -196,7 +196,9 @@ export function Tabs({
 
     // DEFECT 1: remove the live webview from the stack so the last reference
     // is dropped and the WebKitWebProcess exits.
-    stack.remove(webview);
+    if (webview && webview.get_parent() === stack) {
+      stack.remove(webview);
+    }
 
     // Null out the webview on the instance so callers know it's gone
     instance.webview = null;
@@ -233,7 +235,9 @@ export function Tabs({
 
     // DEFECT 4: evict any stale "live" child before adding the new webview
     const stale = stack.get_child_by_name("live");
-    if (stale) stack.remove(stale);
+    if (stale && stale.get_parent() === stack) {
+      stack.remove(stale);
+    }
 
     // Add new webview to stack and show it
     stack.add_named(webview, "live");
@@ -241,7 +245,9 @@ export function Tabs({
 
     // Remove the old placeholder child
     const old_placeholder = stack.get_child_by_name("hibernated");
-    if (old_placeholder) stack.remove(old_placeholder);
+    if (old_placeholder && old_placeholder.get_parent() === stack) {
+      stack.remove(old_placeholder);
+    }
 
     // A2: load the url
     loadWebView(webview);

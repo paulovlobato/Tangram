@@ -4,8 +4,12 @@ import GObject from "gi://GObject";
 import { gettext as _ } from "gettext";
 
 import { normalizeURL } from "./utils.js";
-import { create as createInstance } from "./instances.js";
-import { buildWebView, loadWebView } from "./WebView.js";
+import {
+  create as createInstance,
+  destroy as destroyInstance,
+  get as getInstance,
+} from "./instances.js";
+import { buildWebView, loadWebView, teardownWebView } from "./WebView.js";
 import { MODES } from "./constants.js";
 
 export function ViewNew({
@@ -21,6 +25,33 @@ export function ViewNew({
   let webview = null;
   let loadChangedHandlerId = null;
   let isLoadingHandlerId = null;
+  let uriChangedHandlerId = null;
+
+  function handleAddError(err, url, failed_webview, failed_instance) {
+    logError(err, url ? `Failed to load ${url}` : "Failed to load instance");
+
+    offWebview(failed_webview);
+    if (failed_webview) {
+      teardownWebView(failed_webview);
+      if (failed_webview.get_parent() === stack_new) {
+        stack_new.remove(failed_webview);
+      }
+    }
+    if (webview === failed_webview) {
+      webview = null;
+    }
+
+    if (failed_instance && !failed_instance.webview) {
+      destroyInstance(failed_instance);
+    }
+
+    stack_new.visible_child_name = "statuspage";
+    entry_url.visible = false;
+    entry_url.text = "";
+    entry_url.primary_icon_name = null;
+    button_done.visible = false;
+    button_done.sensitive = false;
+  }
 
   const button_go = builder.get_object("button_go");
   const entry_go = builder.get_object("entry_go");
@@ -32,34 +63,47 @@ export function ViewNew({
     const url = normalizeURL(entry_go.text);
     if (!url) return;
 
-    // const previous = stack_tabs.get_child_by_name("new-tab");
-    // console.log({ previous });
-    // if (previous) stack_tabs.remove(previous);
+    let instance = null;
+    let built_webview = null;
 
-    entry_url.visible = true;
-    button_done.visible = true;
+    try {
+      const previous = stack_new.get_child_by_name("new-tab");
+      if (previous && previous.get_parent() === stack_new) {
+        offWebview(previous);
+        teardownWebView(previous);
+        stack_new.remove(previous);
+      }
 
-    const id = GLib.uuid_string_random().replace(/-/g, "");
-    const instance = createInstance({
-      id,
-      name: "",
-    });
-    webview = buildWebView({
-      application,
-      onNotification,
-      window,
-      instance,
-    });
-    onWebview(webview);
-    webview.mode = MODES.TEMPORARY;
+      entry_url.visible = true;
+      button_done.visible = true;
 
-    stack_new.add_named(webview, "new-tab");
-    stack_new.visible_child = webview;
+      const id = GLib.uuid_string_random().replace(/-/g, "");
+      instance = createInstance({
+        id,
+        name: "",
+      });
+      built_webview = buildWebView({
+        application,
+        onNotification,
+        window,
+        instance,
+      });
+      webview = built_webview;
+      onWebview(webview);
+      webview.mode = MODES.TEMPORARY;
 
-    // A2: set the user-entered url then trigger the one-shot loader
-    webview._tangram_url = url;
-    loadWebView(webview);
-    webview.grab_focus();
+      stack_new.add_named(webview, "new-tab");
+      stack_new.visible_child = webview;
+
+      // A2: set the user-entered url then trigger the one-shot loader
+      webview._tangram_url = url;
+      Promise.resolve(loadWebView(webview)).catch((err) => {
+        handleAddError(err, url, built_webview, instance);
+      });
+      webview.grab_focus();
+    } catch (err) {
+      handleAddError(err, url, built_webview, instance);
+    }
   });
   entry_go.bind_property_full(
     "text",
@@ -88,8 +132,24 @@ export function ViewNew({
 
   const button_done = builder.get_object("button_done");
   button_done.connect("clicked", () => {
-    offWebview(webview);
-    onAddTab().catch(logError);
+    const current_webview = webview;
+    const failing_url =
+      current_webview?._tangram_url ||
+      current_webview?.get_uri() ||
+      entry_url.text ||
+      "";
+    const instance = current_webview?.instance_id
+      ? getInstance(current_webview.instance_id)
+      : null;
+
+    offWebview(current_webview);
+    try {
+      Promise.resolve(onAddTab()).catch((err) => {
+        handleAddError(err, failing_url, current_webview, instance);
+      });
+    } catch (err) {
+      handleAddError(err, failing_url, current_webview, instance);
+    }
   });
 
   function updateButtons(webview) {
@@ -151,7 +211,7 @@ export function ViewNew({
       },
     );
 
-    webview.connect("notify::uri", () => {
+    uriChangedHandlerId = webview.connect("notify::uri", () => {
       setAddress(webview);
     });
   }
@@ -164,6 +224,10 @@ export function ViewNew({
     if (isLoadingHandlerId) {
       webview?.disconnect(isLoadingHandlerId);
       isLoadingHandlerId = null;
+    }
+    if (uriChangedHandlerId) {
+      webview?.disconnect(uriChangedHandlerId);
+      uriChangedHandlerId = null;
     }
   }
 

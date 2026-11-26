@@ -150,6 +150,45 @@ Both close the popover on click. v0 deliberately has no rename/close/delete item
 - A tab hibernated automatically by the timer also grows the dot.
 - Selected tab never shows a dot and can never be force-hibernated.
 
+### A2 follow-up — cached favicons (regression from lazy load)
+
+Victor, 2026-11-26: *"the tab icons when I open the app don't show up … since the tabs are not live loaded, it has nothing to show. Maybe we should cache the icon?"* — his diagnosis is exactly right, and the regression is A2's: before lazy load, every view loaded at startup and `webview.favicon` populated `Adw.TabPage:icon`. Now nothing loads, so the rail is blank until each tab is first selected.
+
+**Fix: persist the last favicon per instance and paint it before the page loads.**
+
+- New helper `src/favicon.js`:
+  - `cachePath(instance)` → `GLib.build_filenamev([instance.data_dir, "favicon.png"])`.
+  - `save(instance, texture)` → `texture.save_to_png(path, width, height, rowstride)` guarded by try/catch (a read-only or missing dir must never break the tab).
+  - `load(instance)` → `Gdk.Texture.new_from_filename(path)` inside try/catch, returning `null` when absent or corrupt.
+- In `src/tabs.js` `addTab()`: before wiring the live binding, set `tab_page.icon` from `load(instance)` when it returns a texture.
+- In `src/WebView.js`: on `notify::favicon`, when `webview.favicon` is non-null, call `save(instance, webview.favicon)`. This must not run on every navigation for the same icon — compare against the cached file's mtime or just write when the texture changes; either is fine for v0, the file is a few KB.
+- The existing live binding `webview.favicon → tab_page.icon` stays, so once the page loads the icon updates as today.
+
+**Acceptance:** start the app with 5 instances, none loaded → all 5 rail icons and tab icons show the *previous* session's favicons; open one tab → its icon refreshes if the site changed it; a fresh instance with no cache shows an empty icon (no crash); deleting an instance's data dir is harmless. Cache files live inside the instance's own data dir, so instance isolation is unchanged.
+
+## F. System tray icon
+
+Victor, 2026-11-26: *"Can you add a system tray icon for the app?"*
+
+**Platform reality first:** GTK4 and libadwaita have **no tray API** (`Gtk.StatusIcon` died with GTK3, libappindicator is GTK3-only). The working standard on modern desktops is **StatusNotifierItem (SNI) over D-Bus**, which Ubuntu's AppIndicator extension — enabled by default on 26.04 — renders in the top bar. Plain GNOME without that extension shows nothing, so this must degrade silently, never crash.
+
+**New file:** `src/tray.js`, exporting `Tray({ application, settings })`.
+
+- Export a bus name `org.kde.StatusNotifierItem-<pid>-1` on the session bus and register an object at `/StatusNotifierItem` implementing **`org.kde.StatusNotifierItem`**:
+  - Properties: `Id` = "Tangram", `Category` = "ApplicationStatus", `Title` = "Tangram", `IconName` = "re.sonny.Tangram" (the icon the app already installs), `Status` = "Active", `ItemIsMenu` = true, `Menu` = `/MenuBar` (only if the menu ships), `WindowId` = 0.
+  - Methods: `Activate(x, y)` and `SecondaryActivate(x, y)` → present/raise the main window; `ContextMenu(x, y)` → no-op when there is no menu.
+  - Serve `org.freedesktop.DBus.Properties.Get` / `.GetAll` so the host can read the properties.
+- Register with the host's watcher: call `RegisterStatusNotifierItem` on `org.kde.StatusNotifierWatcher` if it exists. If the watcher or the bus call fails, log once at debug level and continue — the app must behave exactly as today on a desktop without an SNI host.
+- **Menu (risk-marked):** a `com.canonical.dbusmenu` object at `/MenuBar` with two items, "Show Tangram" (Activate → present) and "Quit" (`app.quit`). Implement `GetLayout`, `GetGroupProperties`, `Event` and `AboutToShow`. *If the dbusmenu layer turns into a swamp, ship v0 as icon + Activate only, keep `Menu` unset, and note it here — a clickable icon is the ask, the menu is a bonus.*
+- New gschema key `tray-icon` (boolean, default true) plus an `Adw.SwitchRow` "Show tray icon" on the Appearance page in `src/preferences.blp` / `src/preferences.js`, wired the same way as the other switches.
+- Wire in `src/window.js` (or `application.js` — whichever already has both `application` and `settings`), and tear the registration down on quit so a restart does not leave a ghost icon.
+
+**Acceptance:**
+- On Ubuntu 26.04 the Tangram icon appears in the top bar; left-click raises the window.
+- The menu offers Show and Quit (or, in the fallback, no menu but a working click).
+- Turning off "Show tray icon" removes it without a restart.
+- On a session with no StatusNotifierWatcher the app starts and runs exactly as before, with no error dialog and no crash.
+
 ## Out of scope for v0
 
 Drag-to-reorder in the rail · per-instance hibernation overrides · scroll-position restore on wake · rewriting anything in Rust (same design ⇒ same speed) · merging upstream PRs · exposing raw WebKitGTK settings.
