@@ -224,6 +224,8 @@ export function Tabs({
   function wakeWebView(tab_page, instance) {
     const stack = tab_page.child;
     if (!stack || !stack._tangram_webview_slot) return;
+    instance ??= instances.get(stack.instance_id);
+    if (!instance) return;
 
     // Build a new webview for this instance
     const webview = buildWebView({
@@ -280,10 +282,14 @@ export function Tabs({
     const timeout_us = timeout_minutes * 60 * 1_000_000; // minutes → microseconds
     const now = GLib.get_monotonic_time();
     const selected = tab_view.selected_page;
+    const exempt = hibernation_settings.get_strv("hibernation-exempt");
     const n = tab_view.get_n_pages();
 
     for (let i = 0; i < n; i++) {
       const page = tab_view.get_nth_page(i);
+
+      // H: skip exempt instances
+      if (page.child && exempt.includes(page.child.instance_id)) continue;
 
       // Never hibernate the selected page
       if (page === selected) continue;
@@ -316,6 +322,18 @@ export function Tabs({
     }
 
     return GLib.SOURCE_CONTINUE;
+  });
+
+  // H: wake any newly exempt page that is currently hibernated
+  hibernation_settings.connect("changed::hibernation-exempt", () => {
+    const exempt = hibernation_settings.get_strv("hibernation-exempt");
+    const n = tab_view.get_n_pages();
+    for (let i = 0; i < n; i++) {
+      const page = tab_view.get_nth_page(i);
+      if (page.child && exempt.includes(page.child.instance_id) && isHibernated(page)) {
+        wakeWebView(page);
+      }
+    }
   });
 
   function selectTab(instance) {

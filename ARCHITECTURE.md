@@ -203,6 +203,20 @@ That is the classic tray contract, and it forces the dbusmenu half that F v0 def
 
 **Acceptance:** close the window → it disappears, `ps` still shows the process, the tray icon remains; right-click → Show brings the window back; right-click → Quit exits the process fully (tray icon gone). Turn the tray switch off → close now quits. Run on a desktop with no watcher → close quits, no zombie process, no error.
 
+## H. Per-app hibernation exemption
+
+Victor, 2026-11-26: *"my Telegram and WhatsApp should probably not be hibernated or I'll get no updates. Fine to hibernate my chatbots such as ChatGPT or Perplexity."*
+
+Hibernation tears the webview down, so a hibernated messenger stops receiving pushes entirely — the feature that saves memory is the feature that loses messages. Exemption is therefore per-instance, not global.
+
+- **Store:** new `hibernation-exempt` gsettings key, type `as`, default empty. Instance ids, same vocabulary as the `instances` array.
+- **Timer:** the 60-second loop reads the list once per tick and skips any page whose `instance_id` is in it — before the existing selected/audio/loading skips.
+- **Wake on exempt:** toggling the exemption onto a page that is *currently* hibernated must wake it immediately, or the user sets the switch and still gets no messages until they click the tab. `wakeWebView` stays internal to `tabs.js`, so `tabs.js` watches `changed::hibernation-exempt` and wakes newly exempt pages without stealing the selection.
+- **UI:** the existing right-click popover in the rail (`showPopover`) gains a `Gtk.CheckButton` — *Never hibernate* — writing straight to the array. No new dialog, no preferences page.
+- **Manual override still wins:** `forceHibernate` ignores the exemption, because it is an explicit click.
+
+**Acceptance:** right-click a messenger → tick *Never hibernate* → it stays live (and wakes if it was asleep) across restarts; a chatbot left unticked still hibernates on schedule.
+
 ## F. System tray icon
 
 Victor, 2026-11-26: *"Can you add a system tray icon for the app?"*

@@ -50,6 +50,31 @@ export function ViewSidebar({
       spacing: 4,
     });
 
+    const instance_id = page.child?.instance_id;
+    const never_hibernate = new Gtk.CheckButton({
+      label: _("Never hibernate"),
+      active: Boolean(
+        instance_id &&
+          settings.get_strv("hibernation-exempt").includes(instance_id),
+      ),
+    });
+    never_hibernate.connect("toggled", () => {
+      if (!instance_id) {
+        popover.popdown();
+        return;
+      }
+      let exempt = settings.get_strv("hibernation-exempt");
+      if (never_hibernate.active) {
+        if (!exempt.includes(instance_id)) {
+          exempt = [...exempt, instance_id];
+        }
+      } else {
+        exempt = exempt.filter((id) => id !== instance_id);
+      }
+      settings.set_strv("hibernation-exempt", exempt);
+      popover.popdown();
+    });
+
     const hibernate_button = new Gtk.Button({
       label: _("Hibernate now"),
       has_frame: false,
@@ -70,6 +95,7 @@ export function ViewSidebar({
       tab_view.set_selected_page(page);
     });
 
+    box.append(never_hibernate);
     box.append(hibernate_button);
     box.append(wake_button);
     popover.set_child(box);
