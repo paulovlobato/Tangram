@@ -19,10 +19,12 @@ import * as instances from "./instances.js";
 import WindowInterface from "./window.blp";
 import ViewTabsInterface from "./ViewTabs.blp";
 import ViewNewInterface from "./ViewNew.blp";
+import ViewSidebarInterface from "./ViewSidebar.blp";
 
 import "./icons/tabs-stack-symbolic.svg" with { type: "icon" };
 import { ViewTabs } from "./ViewTabs.js";
 import { ViewNew } from "./ViewNew.js";
+import { ViewSidebar } from "./ViewSidebar.js";
 import { persistWindowState } from "../troll/src/util.js";
 
 export default function Window({ application, state }) {
@@ -76,6 +78,24 @@ export default function Window({ application, state }) {
   state.bind("view", stack_views, "visible_child_name");
   stack_views.add_named(view_tabs, "tabs");
   stack_views.add_named(view_new, "new");
+
+  const tab_view = builder_view_tabs.get_object("tab_view");
+  const sidebar_host = builder_window.get_object("sidebar_host");
+  const builder_sidebar = Gtk.Builder.new_from_resource(ViewSidebarInterface);
+  const { root: sidebar_root } = ViewSidebar({
+    builder: builder_sidebar,
+    tab_view,
+    onNewTab,
+    settings,
+  });
+  sidebar_host.set_child(sidebar_root);
+
+  breakpoint.connect("apply", () => {
+    sidebar_root.width_request = 48;
+  });
+  breakpoint.connect("unapply", () => {
+    sidebar_root.width_request = 56;
+  });
 
   function onStopLoading() {
     const tab = state.get("webview");

@@ -42,6 +42,11 @@
       <summary>Enable live tab thumbnails</summary>
     </key>
 
+    <key name="sidebar" type="b">
+      <default>true</default>
+      <summary>Show the sidebar icon rail</summary>
+    </key>
+
     <key name="instances" type="as">
       <default>[]</default>
       <summary>Instances</summary>

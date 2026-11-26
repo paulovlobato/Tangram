@@ -75,7 +75,19 @@ export function ViewTabs({
   const view_tabs = builder.get_object("view_tabs");
 
   const tabs_bar = builder.get_object("tabs_bar");
-  settings.bind("tabs-bar", tabs_bar, "visible", Gio.SettingsBindFlags.DEFAULT);
+  // When sidebar is true, tabs_bar is always hidden.
+  // When sidebar is false, tabs_bar follows the tabs-bar setting.
+  function updateTabsBarVisibility() {
+    const sidebar_on = settings.get_boolean("sidebar");
+    if (sidebar_on) {
+      tabs_bar.visible = false;
+    } else {
+      tabs_bar.visible = settings.get_boolean("tabs-bar");
+    }
+  }
+  settings.connect("changed::sidebar", updateTabsBarVisibility);
+  settings.connect("changed::tabs-bar", updateTabsBarVisibility);
+  updateTabsBarVisibility();
 
   tab_overview.bind_property_full(
     "open",

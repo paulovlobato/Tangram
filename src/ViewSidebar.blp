@@ -1,0 +1,21 @@
+using Gtk 4.0;
+using Adw 1;
+
+Gtk.Box view_sidebar {
+  orientation: vertical;
+  width-request: 56;
+
+  Gtk.ScrolledWindow {
+    vexpand: true;
+    hscrollbar-policy: never;
+
+    Gtk.ListBox sidebar_list {
+      selection-mode: single;
+    }
+  }
+
+  Gtk.Button sidebar_add {
+    icon-name: "view-list-symbolic";
+    tooltip-text: _("New Tab");
+  }
+}

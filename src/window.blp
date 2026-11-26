@@ -12,8 +12,18 @@ Adw.ApplicationWindow window {
     condition ("max-width: 460")
   }
 
-  Stack stack_views {
-    hhomogeneous: true;
-    transition-type: crossfade;
+  Gtk.Box root_box {
+    orientation: horizontal;
+    hexpand: true;
+    vexpand: true;
+
+    Adw.Bin sidebar_host {}
+
+    Stack stack_views {
+      hhomogeneous: true;
+      hexpand: true;
+      vexpand: true;
+      transition-type: crossfade;
+    }
   }
 }
