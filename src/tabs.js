@@ -350,6 +350,18 @@ export function Tabs({
     return Gdk.EVENT_STOP;
   });
 
+  tab_view.connect("page-reordered", () => {
+    const ids = [];
+    const n = tab_view.get_n_pages();
+    for (let i = 0; i < n; i++) {
+      const page = tab_view.get_nth_page(i);
+      const child = page.child;
+      if (!child || !child.instance_id) continue;
+      ids.push(child.instance_id);
+    }
+    instances.setOrder(live_thumbnail_settings, ids);
+  });
+
   function forceHibernate(page) {
     if (!page) return false;
     if (page === tab_view.selected_page) return false;

@@ -64,6 +64,12 @@ export function attach(settings, id) {
   settings.set_strv("instances", [...instances, id]);
 }
 
+export function setOrder(settings, ids) {
+  const stored = settings.get_strv("instances");
+  const ordered = [...ids, ...stored.filter((id) => !ids.includes(id))];
+  settings.set_strv("instances", ordered);
+}
+
 export function create({ id, ...props }) {
   const instance = new Instance(id);
 
