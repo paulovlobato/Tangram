@@ -86,6 +86,25 @@ echo
 echo "Installed: $BIN"
 [ -f "$SCHEMAS" ] && echo "Schemas:   $SCHEMAS" || echo "!! Schemas were not compiled — the new settings will not exist" >&2
 
+# The upstream desktop file ships "Exec=re.sonny.Tangram", a bare command name. Launchers
+# resolve that through the SESSION PATH, and a Plasma/KDE session does not read ~/.profile or
+# ~/.bashrc, so ~/.local/bin is usually absent there and the app grid reports
+# "Could not find the program 're.sonny.Tangram'" even though the file exists. Point Exec at
+# the absolute path we just installed, then refresh the desktop + KDE service databases.
+DESKTOP="$PREFIX/share/applications/$APP_ID.desktop"
+if [ -f "$DESKTOP" ]; then
+  sed -i "s|^Exec=.*|Exec=$BIN|" "$DESKTOP"
+  grep -q "^TryExec=" "$DESKTOP" \
+    && sed -i "s|^TryExec=.*|TryExec=$BIN|" "$DESKTOP" \
+    || sed -i "/^Exec=/a TryExec=$BIN" "$DESKTOP"
+  command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$PREFIX/share/applications" 2>/dev/null || true
+  command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 --noincremental >/dev/null 2>&1 || true
+  command -v kbuildsycoca5 >/dev/null 2>&1 && kbuildsycoca5 --noincremental >/dev/null 2>&1 || true
+  echo "Launcher:  $DESKTOP (Exec=$BIN)"
+else
+  echo "!! $DESKTOP was not installed — there will be no app-grid entry" >&2
+fi
+
 case "$MODE" in
   user)
     if ! echo "$PATH" | tr ':' '\n' | grep -qx "$PREFIX/bin"; then
