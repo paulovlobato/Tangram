@@ -105,6 +105,22 @@ else
   echo "!! $DESKTOP was not installed — there will be no app-grid entry" >&2
 fi
 
+# A previous Flatpak install, or a system-wide copy, registers its own launcher entry that can
+# shadow or outlive ours. Report them instead of guessing when the app grid misbehaves.
+for d in "$HOME/.local/share/flatpak/exports/share/applications" \
+         "/var/lib/flatpak/exports/share/applications" \
+         "/usr/share/applications" "/usr/local/share/applications"; do
+  other="$d/$APP_ID.desktop"
+  [ -f "$other" ] || continue
+  [ "$other" = "$DESKTOP" ] && continue
+  echo "NOTE: another launcher entry exists: $other"
+  grep -m1 "^Exec=" "$other" | sed 's/^/       /'
+done
+if command -v flatpak >/dev/null 2>&1 && flatpak list --app --columns=application 2>/dev/null | grep -qx "$APP_ID"; then
+  echo "NOTE: the Flatpak $APP_ID is still installed and exports its own launcher entry."
+  echo "      Remove it with: flatpak uninstall --delete-data $APP_ID"
+fi
+
 case "$MODE" in
   user)
     if ! echo "$PATH" | tr ':' '\n' | grep -qx "$PREFIX/bin"; then
