@@ -3,8 +3,9 @@ import Gdk from "gi://Gdk";
 import GObject from "gi://GObject";
 
 import { MODES } from "./constants.js";
-import { buildWebView } from "./WebView.js";
+import { buildWebView, loadWebView } from "./WebView.js";
 import * as instances from "./instances.js";
+import { Settings } from "./util.js";
 
 import { gettext as _ } from "gettext";
 import { instanceDialog } from "./instanceDialog.js";
@@ -31,9 +32,31 @@ export function Tabs({
       state.set({ webview: null });
       return;
     }
-    state.set({ webview: instance.webview });
+
+    const webview = instance.webview;
+
+    // A2: load the first time a page becomes selected
+    loadWebView(webview);
+
+    state.set({ webview });
   }
-  tab_view.connect("notify::selected-page", onSelectedTab);
+
+  // A1: single notify::selected-page handler — connected once, never inside addTab —
+  // drives A2 lazy-load and sets live_thumbnail on the selected page only.
+  const live_thumbnail_settings = new Settings({
+    schema_id: "re.sonny.Tangram",
+    path: "/re/sonny/Tangram/",
+  });
+  tab_view.connect("notify::selected-page", () => {
+    onSelectedTab();
+
+    const live = live_thumbnail_settings.get_boolean("live-thumbnail");
+    const n = tab_view.get_n_pages();
+    for (let i = 0; i < n; i++) {
+      const page = tab_view.get_nth_page(i);
+      page.live_thumbnail = page === tab_view.selected_page ? live : false;
+    }
+  });
 
   function selectTab(instance) {
     tab_view.set_selected_page(tab_view.get_page(instance.webview));
@@ -65,7 +88,6 @@ export function Tabs({
       webview.instance_id = instance.id;
 
       const tab_page = tab_view.append(webview);
-      tab_page.set_live_thumbnail(true);
 
       webview.bind_property(
         "favicon",

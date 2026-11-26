@@ -1,0 +1,117 @@
+# Tangram local fork — architecture
+
+Status: v0 spec, 2026-11-26. Owner: Victor. Architect: Hermes. Implementation: `agy`, reviewed by Hermes.
+Upstream: `sonnyp/Tangram` @ `b0b01f7` (v3.6, 2026-09-25), GPL-3.0, GJS + GTK4/libadwaita + WebKitGTK 6.0.
+This fork is **private** — no upstream PRs expected (7 stale open PRs, one maintainer with no review bandwidth).
+
+## Goal
+
+Make Tangram good enough to live in for a full workday: cheaper at rest, one click per service, and unused tabs that stop costing anything.
+
+Three feature groups, built in this order. Each is independently shippable and revertable.
+
+---
+
+## A. Performance (do first — small, measurable)
+
+### A1 — Stop painting background tabs
+`src/tabs.js:68` calls `tab_page.set_live_thumbnail(true)` on every page, so every background web process keeps producing frames.
+**Change:** new gschema key `live-thumbnail` (boolean, default **false**). **One single** `notify::selected-page` handler on the tab view — connected once, not per tab — that sets the selected page's `live_thumbnail` to the key's value and every other page's to `false`.
+**Revised after review 2026-11-26:** the first implementation connected the handler inside `addTab()` (one leak per tab) and never re-enabled the property for a page that became selected again. Both are disqualifying.
+**Acceptance:** with the setting off, no page ever has `live_thumbnail` true; with it on, exactly one page (the selected one) does, and switching tabs moves it. Handler count stays at 1 regardless of tab count.
+
+### A2 — Lazy load
+`src/tabs.js:57` builds every webview at window construction and `src/WebView.js:233` calls `load_uri()` immediately, so startup serialises N page loads.
+**Change:** split building from loading. `buildWebView()` must NOT call `load_uri`. Add `webview.tangram_load()` (GJS can attach a function to the wrapper object) or export `loadWebView(webview)`; call it the first time a page becomes selected, and from `ViewNew.js` where a URL is entered explicitly.
+**Status:** ✅ implemented and accepted (guarded one-shot loader).
+**Acceptance:** with 8 instances, only the visible tab has `uri` set at startup; selecting a tab loads it once and never reloads on re-select.
+
+### A3 — ~~One WebContext, many sessions~~ REVERTED
+Proposed sharing one `WebContext` across views. **Reverted 2026-11-26 after review:** the per-instance sandbox paths (`add_path_to_sandbox(data_dir, cache_dir)`) accumulate on whatever context they are registered against and WebKit offers no way to remove them. On a shared context that means every instance's web process can read every other instance's data directory — a silent weakening of the sandboxing Tangram advertises. The gain is also marginal: since WebKitGTK 2.40 there is a single global *network* process anyway, and web-process count is driven by the number of live views, not by the number of contexts.
+**Keep the original per-view `WebContext`.** Do not revisit without a measurement that justifies the isolation loss.
+
+### A4 — No inspector in release
+`src/WebView.js:142` sets `enable_developer_extras: true` unconditionally.
+**Change:** only when `GLib.getenv('TANGRAM_DEV') === '1'`. **Status:** ✅ accepted.
+
+### A5 — Handler leak
+`src/WebView.js:152` connects `changed::user-agent` on the long-lived per-instance `Gio.Settings` on every build and never disconnects; the same for the `download-started` session signal.
+**Change:** disconnect on webview teardown (store the handler ids on the webview object), because hibernation (C) will rebuild views repeatedly. **Status:** ✅ accepted — `teardownWebView()` is now the contract hibernation must call.
+
+---
+
+## B. Sidebar (Ferdium-style icon rail)
+
+**Behaviour:** a vertical rail on the left edge, one icon per instance, always visible, one click to switch. Current service highlighted. "+" button at the bottom opens the existing new-tab view. Right-click on an icon offers close/delete (reuse existing actions).
+
+**Implementation sketch:**
+- New `src/ViewSidebar.js` + `src/ViewSidebar.blp`: a `Gtk.Box` (vertical, `Gtk.ScrolledWindow` for overflow) of `Gtk.ToggleButton`s, each with a `Gtk.Image` bound to its TabPage `icon` and tooltip bound to `title`.
+- Placed in the existing window layout next to `view_tabs` (see `src/window.blp`, `src/ViewTabs.blp`). Use `Adw.OverlaySplitView` only if it does not restructure the headerbar; otherwise a plain `Gtk.Box` with the rail as `start` child.
+- gschema key `sidebar` (boolean, default **true**); when true, hide the TabView's own tab bar (`tab-bar` / `Adw.TabBar` visibility) so there aren't two tab UIs. Existing `tabs-bar` key keeps working when `sidebar` is false.
+- Sidebar and TabView must stay in sync in both directions: `tab_view` `notify::selected-page` → highlight; rail click → `tab_view.selected_page = page`.
+- Must survive the `Adw.Breakpoint` narrow layout: below `max-width: 460` the rail collapses to its icons only (no labels); no layout regression.
+
+**Reference:** sonnyp's unmerged "Add tabs sidebar" branch is in this repo as `pr314` (`git show pr314`) — an *icon+text list*, not an icon rail. Reuse its gschema/Actions plumbing if useful; do not copy its widget layout.
+
+**Acceptance:** with 6 instances the rail shows 6 favicons, clicking any one switches the visible service in <1 frame with no reload, and the headerbar/back/forward still act on the *selected* view.
+
+---
+
+## C. Hibernation
+
+**Behaviour:** a tab that has not been the selected tab for `hibernation-timeout` minutes is released — its webview and web process are destroyed, the tab stays in the sidebar/tab bar showing favicon + title + a "sleeping" state, and clicking it rebuilds it. Logins must survive (the per-instance `NetworkSession` lives on disk).
+
+**Implementation sketch:**
+- Track `instance.last_active = GLib.get_monotonic_time()` whenever its page becomes selected; also on build.
+- One `GLib.timeout_add_seconds(60)` in `tabs.js` (not per view). For each page: skip if selected, if `webview.is_playing_audio`, or if `hibernation-timeout === 0`.
+- Hibernate: replace the page child with a lightweight placeholder widget (icon + name + "Hibernated — click to wake"), destroy the webview, disconnect the handlers from A5, keep the `instance` object and its settings/session dirs. Do **not** call `instances.destroy()` — that deletes the instance and its data.
+- Wake: on page activation, `buildWebView()` + `load_uri(instance.url)` and swap the placeholder back.
+- New gschema keys: `hibernation-enabled` (bool, default true), `hibernation-timeout` (uint minutes, default 30, 0 = never).
+- Optional per-instance opt-out later; not in v0.
+
+**Acceptance:** open 6 instances, leave 5 untouched 30 min → those 5 have no `WebKitWebProcess` of their own and the app's RSS drops; clicking one restores it still logged in; the active tab is never hibernated.
+
+---
+
+## D. Preferences window (everything above must be adjustable in the UI)
+
+Tangram has **no app-level preferences today** — the only `Adw.PreferencesPage` is the per-instance dialog (`src/instanceDialog.blp`). All the new behaviour must be user-tunable, not baked in. Victor asked for this explicitly.
+
+**New files:** `src/preferences.js`, `src/preferences.blp`. Wiring: `app.preferences` action in `src/Actions.js`, accel `<Primary>comma` in `src/Shortcuts.js`, and a "Preferences" item in the `MenuButton` menus in `src/ViewTabs.blp` (both the top and bottom bars).
+
+**`Adw.PreferencesWindow` with three pages:**
+
+| Page | Row | gschema key | Widget |
+|---|---|---|---|
+| Appearance | Show sidebar | `sidebar` (b, true) | `Adw.SwitchRow` |
+| Appearance | Show tab bar | `tabs-bar` (b, true — already exists) | `Adw.SwitchRow` |
+| Performance | Live tab thumbnails | `live-thumbnail` (b, **false**) | `Adw.SwitchRow` |
+| Hibernation | Hibernate unused tabs | `hibernation-enabled` (b, true) | `Adw.SwitchRow` |
+| Hibernation | Hibernate after | `hibernation-timeout` (u, **30**, 0 = never) | `Adw.ComboRow`: 5 / 15 / 30 / 60 / 120 minutes |
+
+Rules:
+- Bind with `settings.bind` / `bind_with_mapping` — no manual save code, no "Apply" button. Changes take effect on the next timer tick.
+- `hibernation-timeout` stores **minutes** as an unsigned int; the combo maps index → value, and 0 is only reachable by disabling hibernation (do not offer "never" as a combo entry if the switch already does that).
+- Changing `hibernation-timeout` while running must not need a restart: the 60 s timer re-reads the key.
+- Rows that only matter when the parent switch is on (`Hibernate after`) get `sensitive` bound to it.
+
+**Acceptance:** Ctrl+, opens Preferences; every toggle changes behaviour within one timer tick with no restart; the values survive a restart; nothing in the window needs a save button.
+
+## Out of scope for v0
+
+Drag-to-reorder in the rail · per-instance hibernation overrides · scroll-position restore on wake · rewriting anything in Rust (same design ⇒ same speed) · merging upstream PRs · exposing raw WebKitGTK settings.
+
+## Build & verification
+
+- **Code + review:** solaris, this repo, branch `local`.
+- **Compile gate (Hermes):** Docker container with GTK4/libadwaita/WebKitGTK 6.0/gjs/blueprint-compiler/meson — `meson setup && ninja` must pass before any phase is called done.
+- **Runtime gate (Victor):** Ubuntu 26.04. `sudo apt install meson ninja-build gjs libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev blueprint-compiler gettext` then `meson setup _build && ninja -C _build && ./_build/src/re.sonny.Tangram`.
+
+## Rules for the implementer (agy)
+
+- Touch only the files named in the phase brief. No refactors outside it.
+- No new dependencies. No new files outside those listed.
+- Keep the existing code style: GJS, two-space indent, double quotes, `function name() {}` for exported factories.
+- Every gschema property needs a default and a `<summary>`; bump nothing else.
+- Never call `instances.destroy()` for hibernation.
+- Report the exact list of files changed with line counts.

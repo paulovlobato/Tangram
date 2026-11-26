@@ -37,6 +37,11 @@
       <description>Whether the tabs bar should be shown</description>
     </key>
 
+    <key name="live-thumbnail" type="b">
+      <default>false</default>
+      <summary>Enable live tab thumbnails</summary>
+    </key>
+
     <key name="instances" type="as">
       <default>[]</default>
       <summary>Instances</summary>

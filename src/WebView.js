@@ -37,54 +37,58 @@ export function buildWebView({ instance, onNotification, window }) {
   network_session.set_tls_errors_policy(TLSErrorsPolicy.FAIL);
 
   // https://gjs-docs.gnome.org/webkit240~4.0_api/webkit2.webcontext#signal-download-started
-  network_session.connect("download-started", (self, download) => {
-    // Beware of https://bugs.webkit.org/show_bug.cgi?id=201868
-    download.set_allow_overwrite(false);
+  // A5: store the handler id for teardown
+  const downloadStartedHandlerId = network_session.connect(
+    "download-started",
+    (self, download) => {
+      // Beware of https://bugs.webkit.org/show_bug.cgi?id=201868
+      download.set_allow_overwrite(false);
 
-    const request = download.get_request();
-    const uri = request.get_uri();
-    if (uri.startsWith("http")) {
-      download.cancel();
-      AppInfo.launch_default_for_uri(uri, null);
-      return;
-    }
-
-    // We cannot open blob: and file: uris in an other application
-    // so we download them ourselves, it's okay because they are very
-    // quick to download so we don't need a progress UI for them
-
-    download.connect("failed", (self, err) => {
-      logError(err);
-    });
-
-    // https://webkitgtk.org/reference/webkit2gtk/stable/signal.Download.decide-destination.html
-    download.connect("decide-destination", (self, suggested_filename) => {
-      if (!suggested_filename || suggested_filename === "unknown.asc") {
-        suggested_filename = "";
+      const request = download.get_request();
+      const uri = request.get_uri();
+      if (uri.startsWith("http")) {
+        download.cancel();
+        AppInfo.launch_default_for_uri(uri, null);
+        return;
       }
 
-      const download_dir = get_user_special_dir(
-        UserDirectory.DIRECTORY_DOWNLOAD,
-      );
-      const dest_dir = download_dir
-        ? Gio.File.new_for_path(download_dir)
-        : null;
-      const dialog = new Gtk.FileDialog({
-        title: _("Save File"),
-        initial_folder: dest_dir,
-        initial_name: suggested_filename,
+      // We cannot open blob: and file: uris in an other application
+      // so we download them ourselves, it's okay because they are very
+      // quick to download so we don't need a progress UI for them
+
+      download.connect("failed", (self, err) => {
+        logError(err);
       });
 
-      dialog
-        .save(window, null)
-        .then((file) => {
-          download.set_destination(file.get_path());
-        })
-        .catch(logError);
+      // https://webkitgtk.org/reference/webkit2gtk/stable/signal.Download.decide-destination.html
+      download.connect("decide-destination", (self, suggested_filename) => {
+        if (!suggested_filename || suggested_filename === "unknown.asc") {
+          suggested_filename = "";
+        }
 
-      return true;
-    });
-  });
+        const download_dir = get_user_special_dir(
+          UserDirectory.DIRECTORY_DOWNLOAD,
+        );
+        const dest_dir = download_dir
+          ? Gio.File.new_for_path(download_dir)
+          : null;
+        const dialog = new Gtk.FileDialog({
+          title: _("Save File"),
+          initial_folder: dest_dir,
+          initial_name: suggested_filename,
+        });
+
+        dialog
+          .save(window, null)
+          .then((file) => {
+            download.set_destination(file.get_path());
+          })
+          .catch(logError);
+
+        return true;
+      });
+    },
+  );
 
   // https://gjs-docs.gnome.org/webkit240~4.0_api/webkit2.webcontext
   const web_context = new WebContext();
@@ -139,7 +143,8 @@ export function buildWebView({ instance, onNotification, window }) {
 
     // https://gitlab.gnome.org/GNOME/epiphany/-/blob/master/embed/ephy-embed-prefs.c
     enable_back_forward_navigation_gestures: true,
-    enable_developer_extras: true,
+    // A4: only enable developer extras when TANGRAM_DEV=1
+    enable_developer_extras: GLib.getenv("TANGRAM_DEV") === "1",
     javascript_can_open_windows_automatically: true,
     allow_top_navigation_to_data_urls: false,
   });
@@ -149,9 +154,13 @@ export function buildWebView({ instance, onNotification, window }) {
   // user-agent
   const userAgent = instance.settings.get_string("user-agent");
   if (userAgent) settings.set_user_agent(userAgent);
-  instance.settings.connect(`changed::user-agent`, () => {
-    settings.set_user_agent(instance.settings.get_string("user-agent"));
-  });
+  // A5: store the handler id for teardown
+  const userAgentHandlerId = instance.settings.connect(
+    `changed::user-agent`,
+    () => {
+      settings.set_user_agent(instance.settings.get_string("user-agent"));
+    },
+  );
 
   // https://gjs-docs.gnome.org/webkit240~4.0_api/webkit2.webcontext
   const webView = new WebView({
@@ -230,9 +239,26 @@ export function buildWebView({ instance, onNotification, window }) {
 
   webView.instance_id = id;
 
-  webView.load_uri(url);
+  // A2: store the instance url so loadWebView can call load_uri once
+  webView._tangram_url = url;
+  // A5: store handler ids and references on the webview for teardown
+  webView._tangram_userAgentHandlerId = userAgentHandlerId;
+  webView._tangram_downloadStartedHandlerId = downloadStartedHandlerId;
+  webView._tangram_network_session = network_session;
+  webView._tangram_instance_settings = instance.settings;
+
+  // A2: do NOT call load_uri here; loadWebView() does it on first selection
 
   return webView;
+}
+
+// A2: load the instance url exactly once; a second call is a no-op
+export function loadWebView(webview) {
+  if (webview._tangram_loaded) return;
+  webview._tangram_loaded = true;
+  if (webview._tangram_url) {
+    webview.load_uri(webview._tangram_url);
+  }
 }
 
 function didUserRequestOpenInBrowser(navigation_action) {
@@ -246,4 +272,28 @@ function didUserRequestOpenInBrowser(navigation_action) {
   }
 
   return false;
+}
+
+// A5: disconnect the two handler ids stored by buildWebView
+export function teardownWebView(webview) {
+  if (
+    webview._tangram_userAgentHandlerId !== null &&
+    webview._tangram_userAgentHandlerId !== undefined &&
+    webview._tangram_instance_settings
+  ) {
+    webview._tangram_instance_settings.disconnect(
+      webview._tangram_userAgentHandlerId,
+    );
+    webview._tangram_userAgentHandlerId = null;
+  }
+  if (
+    webview._tangram_downloadStartedHandlerId !== null &&
+    webview._tangram_downloadStartedHandlerId !== undefined &&
+    webview._tangram_network_session
+  ) {
+    webview._tangram_network_session.disconnect(
+      webview._tangram_downloadStartedHandlerId,
+    );
+    webview._tangram_downloadStartedHandlerId = null;
+  }
 }

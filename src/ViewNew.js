@@ -5,7 +5,7 @@ import { gettext as _ } from "gettext";
 
 import { normalizeURL } from "./utils.js";
 import { create as createInstance } from "./instances.js";
-import { buildWebView } from "./WebView.js";
+import { buildWebView, loadWebView } from "./WebView.js";
 import { MODES } from "./constants.js";
 
 export function ViewNew({
@@ -56,7 +56,9 @@ export function ViewNew({
     stack_new.add_named(webview, "new-tab");
     stack_new.visible_child = webview;
 
-    webview.load_uri(url);
+    // A2: set the user-entered url then trigger the one-shot loader
+    webview._tangram_url = url;
+    loadWebView(webview);
     webview.grab_focus();
   });
   entry_go.bind_property_full(
