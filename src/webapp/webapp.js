@@ -42,6 +42,7 @@ export async function fetchManifest(url, webview) {
         method: "GET",
         uri,
       });
+      message.set_flags(Soup.MessageFlags.NO_REDIRECT);
       message.get_request_headers().append("Cache-Control", "no-cache");
       if (webview) {
         message
@@ -56,9 +57,14 @@ export async function fetchManifest(url, webview) {
         GLib.PRIORITY_DEFAULT,
         null,
       );
+      if (message.get_status() !== 200) return null;
     }
 
-    return JSON.parse(new TextDecoder().decode(bytes));
+    try {
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch {
+      return null;
+    }
   } catch (err) {
     logError(err);
   }
