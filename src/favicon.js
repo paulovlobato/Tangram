@@ -29,7 +29,7 @@ export function save(instance, texture) {
 
   try {
     const path = cachePath(instance);
-    texture.save_to_png(path, -1, -1);
+    texture.save_to_png(path);
     lastSaved.set(instance.id, now);
   } catch {}
 }

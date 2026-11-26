@@ -132,15 +132,32 @@ export function ViewSidebar({
     });
     row.add_controller(drag_source);
 
+    function clearDropClasses() {
+      row.remove_css_class("drop-above");
+      row.remove_css_class("drop-below");
+    }
+
+    function updateDropIndicator(y) {
+      const bottom = y >= row.get_height() / 2;
+      row.add_css_class(bottom ? "drop-below" : "drop-above");
+      row.remove_css_class(bottom ? "drop-above" : "drop-below");
+      return Gdk.DragAction.MOVE;
+    }
+
     const drop_target = new Gtk.DropTarget({
       actions: Gdk.DragAction.MOVE,
     });
     drop_target.set_gtypes([page.constructor.$gtype]);
-    drop_target.connect("drop", (_target, dragged_page) => {
+    drop_target.connect("enter", (_target, _x, y) => updateDropIndicator(y));
+    drop_target.connect("motion", (_target, _x, y) => updateDropIndicator(y));
+    drop_target.connect("leave", clearDropClasses);
+    drop_target.connect("drop", (_target, dragged_page, _x, y) => {
+      clearDropClasses();
       if (!dragged_page || dragged_page === page) {
         return false;
       }
-      const target_index = tab_view.get_page_position(page);
+      const target_index =
+        tab_view.get_page_position(page) + (y >= row.get_height() / 2 ? 1 : 0);
       tab_view.reorder_page(dragged_page, target_index);
       return true;
     });
