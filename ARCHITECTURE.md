@@ -103,9 +103,24 @@ Drag-to-reorder in the rail · per-instance hibernation overrides · scroll-posi
 
 ## Build & verification
 
-- **Code + review:** solaris, this repo, branch `local`.
+### Live status (2026-11-26 ~12:00)
+
+| Phase | Commit | Gate |
+|---|---|---|
+| A — performance | `10a96aa` | ✅ compile OK |
+| B — sidebar | `dd25373` | ✅ compile + install + headless launch pending final run |
+| C — hibernation | **uncommitted in the working tree** | ❌ rejected by review — see below |
+| D — preferences | not started | — |
+
+**Phase C is broken and must not be committed as-is.** `hibernatePage()` switches the `Gtk.Stack` to the placeholder and nulls `instance.webview` but never calls `stack.remove(webview)`, so the webview stays referenced and its WebKitWebProcess keeps running — hibernation frees nothing. Three more findings: the placeholder advertises "click to wake" with no click handler; the audio/favicon/is-loading bindings are duplicated between `addTab` and `wakeWebView`; `wakeWebView` should clear a stale `"live"` stack child before adding a new one.
+
+**Blocker:** agy hit its individual quota (`RESOURCE_EXHAUSTED`, resets ~4h36m from 12:00). The four fixes above are small and fully specified — dispatch them to agy on reset, or to `claude` (installed at `~/.local/bin/claude`) if Victor prefers not to wait. Do not hand-write them unless Victor changes the rule.
+
+### Gates
+
 - **Compile gate (Hermes):** Docker container with GTK4/libadwaita/WebKitGTK 6.0/gjs/blueprint-compiler/meson — `meson setup && ninja` must pass before any phase is called done.
-- **Runtime gate (Victor):** Ubuntu 26.04. `sudo apt install meson ninja-build gjs libgtk-4-dev libadwaita-1-dev libwebkitgtk-6.0-dev blueprint-compiler gettext` then `meson setup _build && ninja -C _build && ./_build/src/re.sonny.Tangram`.
+- **Runtime gate:** the app must also *launch*, not just compile. Gate recipe that actually works: build with `--prefix=/tmp/inst`, `ninja install`, then run `/tmp/inst/bin/re.sonny.Tangram` under `dbus-run-session` + `xvfb-run` with `WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1` and `GSETTINGS_SCHEMA_DIR=/tmp/inst/share/glib-2.0/schemas`. Running `_build/src/re.sonny.Tangram` directly **cannot** work — `bin.js` resolves `resource:///re/sonny/Tangram/main.js` from the installed datadir.
+- **Victor's gate:** Ubuntu 26.04, `bash scripts/build-ubuntu.sh run` (see RUNBOOK.md).
 
 ## Rules for the implementer (agy)
 

@@ -47,6 +47,16 @@
       <summary>Show the sidebar icon rail</summary>
     </key>
 
+    <key name="hibernation-enabled" type="b">
+      <default>true</default>
+      <summary>Hibernate unused tabs</summary>
+    </key>
+
+    <key name="hibernation-timeout" type="u">
+      <default>30</default>
+      <summary>Minutes of inactivity before a tab is hibernated (0 = never)</summary>
+    </key>
+
     <key name="instances" type="as">
       <default>[]</default>
       <summary>Instances</summary>
