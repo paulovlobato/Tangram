@@ -156,8 +156,12 @@ export function ViewSidebar({
       if (!dragged_page || dragged_page === page) {
         return false;
       }
-      const target_index =
-        tab_view.get_page_position(page) + (y >= row.get_height() / 2 ? 1 : 0);
+      const dragged_position = tab_view.get_page_position(dragged_page);
+      const hovered_position = tab_view.get_page_position(page);
+      let target_index = hovered_position + (y >= row.get_height() / 2 ? 1 : 0);
+      if (dragged_position < target_index) {
+        target_index -= 1;
+      }
       tab_view.reorder_page(dragged_page, target_index);
       return true;
     });

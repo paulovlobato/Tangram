@@ -114,16 +114,6 @@ export function Tabs({
       tab_page.set_indicator_tooltip(tooltip);
     });
 
-    const inst =
-      instance ||
-      (webview.instance_id ? instances.get(webview.instance_id) : null);
-    if (inst) {
-      const icon = favicon.load(inst);
-      if (icon !== null) {
-        tab_page.icon = icon;
-      }
-    }
-
     webview.bind_property(
       "favicon",
       tab_page,
@@ -137,6 +127,16 @@ export function Tabs({
       "loading",
       GObject.BindingFlags.SYNC_CREATE,
     );
+
+    const inst =
+      instance ||
+      (webview.instance_id ? instances.get(webview.instance_id) : null);
+    if (inst) {
+      const icon = favicon.load(inst);
+      if (icon !== null && webview.favicon === null) {
+        tab_page.icon = icon;
+      }
+    }
   }
 
   // C: build a lightweight placeholder widget for a hibernated page.
