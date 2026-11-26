@@ -121,6 +121,31 @@ export function ViewSidebar({
     });
     row.add_controller(gesture);
 
+    const drag_source = new Gtk.DragSource({
+      actions: Gdk.DragAction.MOVE,
+    });
+    drag_source.connect("prepare", () => {
+      const value = new GObject.Value();
+      value.init(page.constructor.$gtype);
+      value.set_object(page);
+      return Gdk.ContentProvider.new_for_value(value);
+    });
+    row.add_controller(drag_source);
+
+    const drop_target = new Gtk.DropTarget({
+      actions: Gdk.DragAction.MOVE,
+    });
+    drop_target.set_gtypes([page.constructor.$gtype]);
+    drop_target.connect("drop", (_target, dragged_page) => {
+      if (!dragged_page || dragged_page === page) {
+        return false;
+      }
+      const target_index = tab_view.get_page_position(page);
+      tab_view.reorder_page(dragged_page, target_index);
+      return true;
+    });
+    row.add_controller(drop_target);
+
     row.set_child(overlay);
     return row;
   }
@@ -168,6 +193,10 @@ export function ViewSidebar({
   });
 
   tab_view.connect("page-detached", () => {
+    syncRows();
+  });
+
+  tab_view.connect("page-reordered", () => {
     syncRows();
   });
 
