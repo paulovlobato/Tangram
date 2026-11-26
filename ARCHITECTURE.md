@@ -189,6 +189,20 @@ Each `Gtk.ListBoxRow` gets a `Gtk.DragSource` (`actions: Gdk.ActionFlags.MOVE`) 
 
 **Acceptance:** dragging icons in the rail reorders the tabs (tab bar order follows); dragging in the tab overview reorders the rail; the selected page and its dot survive both operations; dropping a row onto itself is a no-op.
 
+### F2 — close to tray, quit from the tray menu
+
+Victor, 2026-11-26: *"you can close the window but the app stays open with only the tray icon visible. You can quit by right clicking the tray icon and asking it to close."*
+
+That is the classic tray contract, and it forces the dbusmenu half that F v0 deferred.
+
+- **Menu:** add a `com.canonical.dbusmenu` object at `/MenuBar` with a root (id 1) and two children: **Show Tangram** (id 2, calls presentWindow) and **Quit** (id 3, calls `application.quit()`). Implement `GetLayout`, `GetGroupProperties`, `Event` and `AboutToShow`; advertise it via the `Menu` property (`/MenuBar`) and set `ItemIsMenu` true.
+- **Hide on close:** connect `close-request` on the main window. When the tray is actually registered, call `window.hide()` and return `true` so the window is not destroyed. Otherwise return `false` and let the app quit as it does today.
+- **Keep the process alive:** a GtkApplication exits when its last window is gone, so `application.hold()` on hide and `application.release()` on quit. Without the hold, hiding the window would just terminate the app and leave a ghost icon.
+- **Never strand the user:** if the tray is disabled (`tray-icon` false) or no `StatusNotifierWatcher` exists, closing quits normally. The tray object must therefore expose whether it actually registered (`available`), and the close handler must consult it — a hidden app with no visible tray icon is unreachable.
+- Presenting from the menu must also make the hidden window visible again, not merely raise it.
+
+**Acceptance:** close the window → it disappears, `ps` still shows the process, the tray icon remains; right-click → Show brings the window back; right-click → Quit exits the process fully (tray icon gone). Turn the tray switch off → close now quits. Run on a desktop with no watcher → close quits, no zombie process, no error.
+
 ## F. System tray icon
 
 Victor, 2026-11-26: *"Can you add a system tray icon for the app?"*

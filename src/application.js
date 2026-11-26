@@ -20,15 +20,61 @@ export default function Application() {
   let window;
   let tray = null;
   let tray_initialized = false;
+  let held = false;
 
-  function presentWindow() {
+  function holdApplication() {
+    if (!held) {
+      application.hold();
+      held = true;
+    }
+  }
+
+  function releaseApplication() {
+    if (held) {
+      held = false;
+      application.release();
+    }
+  }
+
+  function ensureWindow() {
     if (!window) {
       window = Window({
         application,
         state,
       });
+      window.connect("close-request", () => {
+        if (tray && tray.available) {
+          window.hide();
+          holdApplication();
+          return true;
+        }
+        releaseApplication();
+        return false;
+      });
+      window.connect("destroy", () => {
+        window = null;
+      });
     }
+    return window;
+  }
+
+  function presentWindow() {
+    ensureWindow();
+    window.set_visible(true);
     window.present();
+  }
+
+  function quitApplication() {
+    releaseApplication();
+    application.quit();
+  }
+
+  function destroyTray() {
+    if (tray) {
+      tray.destroy();
+      tray = null;
+    }
+    releaseApplication();
   }
 
   function syncTray() {
@@ -37,12 +83,13 @@ export default function Application() {
         tray = Tray({
           application,
           onActivate: presentWindow,
+          onShow: presentWindow,
+          onQuit: quitApplication,
           settings,
         });
       }
-    } else if (tray) {
-      tray.destroy();
-      tray = null;
+    } else {
+      destroyTray();
     }
   }
 
@@ -55,10 +102,7 @@ export default function Application() {
     }
   });
 
-  application.connect("shutdown", () => {
-    tray?.destroy();
-    tray = null;
-  });
+  application.connect("shutdown", destroyTray);
 
   return application;
 }
