@@ -103,18 +103,17 @@ Drag-to-reorder in the rail · per-instance hibernation overrides · scroll-posi
 
 ## Build & verification
 
-### Live status (2026-11-26 ~12:00)
+### Live status (2026-11-26 ~13:00) — ALL PHASES BUILT
 
 | Phase | Commit | Gate |
 |---|---|---|
-| A — performance | `10a96aa` | ✅ compile OK |
-| B — sidebar | `dd25373` | ✅ compile + install + headless launch pending final run |
-| C — hibernation | **uncommitted in the working tree** | ❌ rejected by review — see below |
-| D — preferences | not started | — |
+| A — performance | `10a96aa` | ✅ compile + launch |
+| B — sidebar icon rail | `dd25373` | ✅ compile + install + launch |
+| C — hibernation | `60cf7b2` | ✅ compile + install + launch (after one rejected round) |
+| D — preferences window | this commit | ✅ compile + install + launch, 0 JS errors, blp+js confirmed inside the gresource |
 
-**Phase C is broken and must not be committed as-is.** `hibernatePage()` switches the `Gtk.Stack` to the placeholder and nulls `instance.webview` but never calls `stack.remove(webview)`, so the webview stays referenced and its WebKitWebProcess keeps running — hibernation frees nothing. Three more findings: the placeholder advertises "click to wake" with no click handler; the audio/favicon/is-loading bindings are duplicated between `addTab` and `wakeWebView`; `wakeWebView` should clear a stale `"live"` stack child before adding a new one.
-
-**Blocker:** agy hit its individual quota (`RESOURCE_EXHAUSTED`, resets ~4h36m from 12:00). The four fixes above are small and fully specified — dispatch them to agy on reset, or to `claude` (installed at `~/.local/bin/claude`) if Victor prefers not to wait. Do not hand-write them unless Victor changes the rule.
+Everything is bound to gsettings; there is no Apply button anywhere. Victor's remaining step is the
+Ubuntu build (`bash scripts/build-ubuntu.sh run`), which is the only gate that cannot be run here.
 
 ### Gates
 

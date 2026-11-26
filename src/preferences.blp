@@ -1,0 +1,51 @@
+using Gtk 4.0;
+using Adw 1;
+
+Adw.PreferencesWindow preferences_window {
+  Adw.PreferencesPage {
+    title: _("Appearance");
+
+    Adw.PreferencesGroup {
+      Adw.SwitchRow row_sidebar {
+        title: _("Show sidebar");
+      }
+
+      Adw.SwitchRow row_tabs_bar {
+        title: _("Show tab bar");
+      }
+    }
+  }
+
+  Adw.PreferencesPage {
+    title: _("Performance");
+
+    Adw.PreferencesGroup {
+      Adw.SwitchRow row_live_thumbnail {
+        title: _("Live tab thumbnails");
+      }
+    }
+  }
+
+  Adw.PreferencesPage {
+    title: _("Hibernation");
+
+    Adw.PreferencesGroup {
+      Adw.SwitchRow row_hibernation_enabled {
+        title: _("Hibernate unused tabs");
+      }
+
+      Adw.ComboRow row_hibernation_timeout {
+        title: _("Hibernate after");
+        model: StringList {
+          strings [
+            _("5 minutes"),
+            _("15 minutes"),
+            _("30 minutes"),
+            _("1 hour"),
+            _("2 hours"),
+          ]
+        };
+      }
+    }
+  }
+}

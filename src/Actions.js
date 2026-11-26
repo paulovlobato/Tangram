@@ -3,6 +3,7 @@ import GLib from "gi://GLib";
 import Gio from "gi://Gio";
 
 import AboutDialog from "./AboutDialog.js";
+import { Preferences } from "./preferences.js";
 
 import * as instances from "./instances.js";
 
@@ -26,6 +27,15 @@ export default function Actions({
     AboutDialog({ application });
   });
   application.add_action(showAboutDialog);
+
+  const showPreferences = new Gio.SimpleAction({
+    name: "preferences",
+    parameter_type: null,
+  });
+  showPreferences.connect("activate", () => {
+    Preferences({ application, settings }).present();
+  });
+  application.add_action(showPreferences);
 
   const action_editTab = new Gio.SimpleAction({
     name: "editTab",
