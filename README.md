@@ -4,6 +4,11 @@
 
 Browser for your pinned tabs
 
+> **This is a personal fork** of [sonnyp/Tangram](https://github.com/sonnyp/Tangram) with extra features —
+> a Ferdium-style sidebar rail, tab hibernation, a tray icon with close-to-tray, cached favicons and a
+> preferences window. **Install it with [INSTALL.md](INSTALL.md)**; the design notes and the list of changes
+> are in [ARCHITECTURE.md](ARCHITECTURE.md). Upstream is otherwise untouched, GPL-3.0.
+
 ![screenshot](data/appdata/desktop.png)
 
 <a href='https://flathub.org/apps/details/re.sonny.Tangram'><img width='240' alt='Download on Flathub' src='https://flathub.org/api/badge?svg&locale=en'/></a>
