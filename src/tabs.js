@@ -8,6 +8,7 @@ import { MODES } from "./constants.js";
 import { buildWebView, loadWebView, teardownWebView } from "./WebView.js";
 import * as instances from "./instances.js";
 import { Settings } from "./util.js";
+import * as favicon from "./favicon.js";
 
 import { gettext as _ } from "gettext";
 import { instanceDialog } from "./instanceDialog.js";
@@ -99,7 +100,7 @@ export function Tabs({
 
   // DEFECT 3: single function that wires up all three per-webview bindings.
   // Called from both addTab and wakeWebView so there is exactly one copy.
-  function attachPageBindings(webview, tab_page) {
+  function attachPageBindings(webview, tab_page, instance) {
     webview.connect("notify::is-playing-audio", () => {
       let icon = null;
       let tooltip = "";
@@ -112,6 +113,16 @@ export function Tabs({
       tab_page.set_indicator_icon(icon);
       tab_page.set_indicator_tooltip(tooltip);
     });
+
+    const inst =
+      instance ||
+      (webview.instance_id ? instances.get(webview.instance_id) : null);
+    if (inst) {
+      const icon = favicon.load(inst);
+      if (icon !== null) {
+        tab_page.icon = icon;
+      }
+    }
 
     webview.bind_property(
       "favicon",
@@ -231,7 +242,7 @@ export function Tabs({
       tab_page === tab_view.selected_page ? live : false;
 
     // DEFECT 3: use shared helper instead of inline duplicates
-    attachPageBindings(webview, tab_page);
+    attachPageBindings(webview, tab_page, instance);
 
     // DEFECT 4: evict any stale "live" child before adding the new webview
     const stale = stack.get_child_by_name("live");
@@ -388,7 +399,7 @@ export function Tabs({
       instancePage.set(instance, tab_page);
 
       // DEFECT 3: use shared helper instead of inline duplicates
-      attachPageBindings(webview, tab_page);
+      attachPageBindings(webview, tab_page, instance);
 
       instance.bind("name", tab_page, "title", Gio.SettingsBindFlags.GET);
     },

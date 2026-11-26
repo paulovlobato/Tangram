@@ -7,6 +7,7 @@ import { gettext as _ } from "gettext";
 
 import { connect, getEnum } from "./util.js";
 import { MODES } from "./constants.js";
+import * as favicon from "./favicon.js";
 
 Gio._promisify(Gtk.FileDialog.prototype, "save", "save_finish");
 
@@ -235,6 +236,12 @@ export function buildWebView({ instance, onNotification, window }) {
     // ["load-changed"](load_event) {
     //   console.debug("load-changed", getEnum(WebKit2.LoadEvent, load_event));
     // },
+  });
+
+  webView.connect("notify::favicon", () => {
+    if (webView.favicon !== null) {
+      favicon.save(instance, webView.favicon);
+    }
   });
 
   webView.instance_id = id;
