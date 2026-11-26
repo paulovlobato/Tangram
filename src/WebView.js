@@ -303,4 +303,10 @@ export function teardownWebView(webview) {
     );
     webview._tangram_downloadStartedHandlerId = null;
   }
+
+  try {
+    webview.terminate_web_process();
+  } catch (e) {
+    // Process may already be gone
+  }
 }
