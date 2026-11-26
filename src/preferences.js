@@ -13,6 +13,7 @@ export function Preferences({ application, settings }) {
   const switch_rows = [
     ["sidebar", "row_sidebar"],
     ["tabs-bar", "row_tabs_bar"],
+    ["tray-icon", "row_tray_icon"],
     ["live-thumbnail", "row_live_thumbnail"],
     ["hibernation-enabled", "row_hibernation_enabled"],
   ];

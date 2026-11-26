@@ -57,6 +57,11 @@
       <summary>Minutes of inactivity before a tab is hibernated (0 = never)</summary>
     </key>
 
+    <key name="tray-icon" type="b">
+      <default>true</default>
+      <summary>Show system tray icon</summary>
+    </key>
+
     <key name="instances" type="as">
       <default>[]</default>
       <summary>Instances</summary>

@@ -166,6 +166,29 @@ Victor, 2026-11-26: *"the tab icons when I open the app don't show up … since 
 
 **Acceptance:** start the app with 5 instances, none loaded → all 5 rail icons and tab icons show the *previous* session's favicons; open one tab → its icon refreshes if the site changed it; a fresh instance with no cache shows an empty icon (no crash); deleting an instance's data dir is harmless. Cache files live inside the instance's own data dir, so instance isolation is unchanged.
 
+## G. Manifest redirect fix + rail reordering
+
+### G1 — the "Too many redirects" on Gemini (root cause found)
+
+`src/webapp/webapp.js` `fetchManifest()` does a **bare libsoup GET** on the page's Web App Manifest URL: it appends `Cache-Control: no-cache`, copies the webview's User-Agent, and calls `send_and_read_async` **with libsoup's automatic redirect handling on**. For `gemini.google.com` that manifest URL bounces through `accounts.google.com` and never settles, so libsoup raises `Soup.SessionError: Too many redirects`. `fetchManifest` catches it and calls `logError`, which is why it prints as `JS ERROR: Soup.SessionError` while the app keeps running: the instance still gets added, it just gets no manifest-derived title or icon.
+
+**Fix:**
+- Set `Soup.MessageFlags.NO_REDIRECT` on that message so a 3xx is returned instead of followed. A manifest behind a redirect is not a manifest — treat any non-200 as "no manifest" and return `null` **without** `logError` (this is an expected outcome for Google properties, not an error worth shouting about).
+- Also set `Soup.MessageFlags.NO_REDIRECT`-compatible guards: only parse the body when `message.get_status() === 200`, and wrap `JSON.parse` so malformed JSON is likewise quiet.
+- Keep the `data:` URI branch exactly as it is.
+
+### G2 — reorder in the tab view must show in the rail
+
+`Adw.TabView` emits `page-reordered` when pages are dragged in the tab bar / overview. Today the rail ignores it, so the two orders drift apart.
+
+**Fix:** connect `page-reordered` in `src/ViewSidebar.js` and call the existing `syncRows()` (which rebuilds rows in `tab_view.get_nth_page(i)` order and re-applies selection + dots).
+
+### G3 — drag to reorder in the rail
+
+Each `Gtk.ListBoxRow` gets a `Gtk.DragSource` (`actions: Gdk.ActionFlags.MOVE`) exposing the page, and each row a `Gtk.DropTarget` accepting the page; on drop, compute the destination index from the row's position and call `tab_view.reorder_page(dragged_page, index)`. Dropping on empty space below the last row appends.
+
+**Acceptance:** dragging icons in the rail reorders the tabs (tab bar order follows); dragging in the tab overview reorders the rail; the selected page and its dot survive both operations; dropping a row onto itself is a no-op.
+
 ## F. System tray icon
 
 Victor, 2026-11-26: *"Can you add a system tray icon for the app?"*
