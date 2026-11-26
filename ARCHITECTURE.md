@@ -97,6 +97,59 @@ Rules:
 
 **Acceptance:** Ctrl+, opens Preferences; every toggle changes behaviour within one timer tick with no restart; the values survive a restart; nothing in the window needs a save button.
 
+## E. Sidebar hibernation controls (grey dot + right-click panel)
+
+Victor, 2026-11-26: *"add a right click button panel with the option to force the hibernation, and maybe a small grey dot in each app icon to show if the app is hibernating or not."*
+
+### E1 — expose state and force from `tabs.js`
+
+`Tabs()` currently returns `{tabs, addTab, removeTab, selectTab, editTab}`. Add three members:
+
+- `isHibernated(page)` → `true` when `page.child` is the webview slot and its visible child is `"hibernated"`.
+- `forceHibernate(page)` → hibernate immediately, ignoring the idle timeout. **Return `false` and do nothing when the page is the selected page** (blanking what the user is looking at is never what they meant), `false` when already hibernated or when the webview is playing audio. Return `true` on success.
+- `onHibernationChanged(cb)` → register a callback invoked AFTER any hibernation or wake, so the rail can repaint its dots. Store the callbacks in an array; no GObject signals needed for v0.
+
+Every existing hibernate/wake path must fire those callbacks, including the timer — that is the only way the dot tracks automatic hibernation.
+
+### E2 — grey dot on each rail icon
+
+In `src/ViewSidebar.js` each row's child becomes a `Gtk.Overlay`:
+- main child: the existing `Gtk.Image` (favicon)
+- overlay child: a `Gtk.Box` with `halign: end`, `valign: end`, `css_classes: ["tangram-dot"]`, and `visible` bound to `isHibernated(page)`
+
+Add to `src/style.css`:
+
+```css
+.tangram-dot {
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 3px;
+  background-color: alpha(currentColor, 0.45);
+}
+```
+
+Refresh dots on: `page-attached`, `page-detached`, `notify::selected-page`, and every `onHibernationChanged` callback.
+
+### E3 — right-click panel
+
+On each row add `Gtk.GestureClick({button: Gdk.BUTTON_SECONDARY})`. On press, pop a `Gtk.Popover` anchored to the row containing:
+
+- **"Hibernate now"** (`Gtk.Button`) — `sensitive` only when the page is live, not selected, not playing audio. Calls `forceHibernate(page)`.
+- **"Wake"** — visible/enabled only when the page is hibernated. Calls `tab_view.set_selected_page(page)`.
+
+Both close the popover on click. v0 deliberately has no rename/close/delete items — the tab overview already covers closing.
+
+### Wiring
+
+`src/window.js` already destructures `{ tabs }` from `ViewTabs(...)`; pass `isHibernated`, `forceHibernate` and `onHibernationChanged` from `tabs` into `ViewSidebar({...})`.
+
+**Acceptance:**
+- Right-click a rail icon → popover with "Hibernate now"; the current tab's entry is insensitive.
+- Clicking it makes the dot appear immediately (callback, not the next 60 s tick) and the webview disappears from `ps` after a moment.
+- Right-clicking the hibernated icon offers "Wake"; waking restores the app still logged in and clears the dot.
+- A tab hibernated automatically by the timer also grows the dot.
+- Selected tab never shows a dot and can never be force-hibernated.
+
 ## Out of scope for v0
 
 Drag-to-reorder in the rail · per-instance hibernation overrides · scroll-position restore on wake · rewriting anything in Rust (same design ⇒ same speed) · merging upstream PRs · exposing raw WebKitGTK settings.

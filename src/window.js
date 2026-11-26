@@ -87,6 +87,9 @@ export default function Window({ application, state }) {
     tab_view,
     onNewTab,
     settings,
+    isHibernated: tabs.isHibernated,
+    forceHibernate: tabs.forceHibernate,
+    onHibernationChanged: tabs.onHibernationChanged,
   });
   sidebar_host.set_child(sidebar_root);
 

@@ -1,8 +1,18 @@
 import Gtk from "gi://Gtk";
+import Gdk from "gi://Gdk";
 import GObject from "gi://GObject";
 import Gio from "gi://Gio";
+import { gettext as _ } from "gettext";
 
-export function ViewSidebar({ builder, tab_view, onNewTab, settings }) {
+export function ViewSidebar({
+  builder,
+  tab_view,
+  onNewTab,
+  settings,
+  isHibernated,
+  forceHibernate,
+  onHibernationChanged,
+}) {
 
   const view_sidebar = builder.get_object("view_sidebar");
   const sidebar_list = builder.get_object("sidebar_list");
@@ -12,6 +22,59 @@ export function ViewSidebar({ builder, tab_view, onNewTab, settings }) {
 
   // Map from Adw.TabPage -> Gtk.ListBoxRow
   const page_to_row = new Map();
+
+  function isPlayingAudio(page) {
+    const child = page.child;
+    if (!child || !child._tangram_webview_slot) return false;
+    const webview = child.get_child_by_name("live");
+    return Boolean(webview?.is_playing_audio);
+  }
+
+  function showPopover(row, page) {
+    const hibernated = Boolean(isHibernated?.(page));
+    const selected = page === tab_view.selected_page;
+    const playing_audio = isPlayingAudio(page);
+
+    const popover = new Gtk.Popover({
+      position: Gtk.PositionType.RIGHT,
+    });
+    popover.set_parent(row);
+    popover.connect("closed", () => {
+      if (popover.get_parent()) {
+        popover.unparent();
+      }
+    });
+
+    const box = new Gtk.Box({
+      orientation: Gtk.Orientation.VERTICAL,
+      spacing: 4,
+    });
+
+    const hibernate_button = new Gtk.Button({
+      label: _("Hibernate now"),
+      has_frame: false,
+      sensitive: !hibernated && !selected && !playing_audio,
+    });
+    hibernate_button.connect("clicked", () => {
+      popover.popdown();
+      forceHibernate?.(page);
+    });
+
+    const wake_button = new Gtk.Button({
+      label: _("Wake"),
+      has_frame: false,
+      sensitive: hibernated,
+    });
+    wake_button.connect("clicked", () => {
+      popover.popdown();
+      tab_view.set_selected_page(page);
+    });
+
+    box.append(hibernate_button);
+    box.append(wake_button);
+    popover.set_child(box);
+    popover.popup();
+  }
 
   function buildRow(page) {
     const row = new Gtk.ListBoxRow({
@@ -37,8 +100,37 @@ export function ViewSidebar({ builder, tab_view, onNewTab, settings }) {
       GObject.BindingFlags.SYNC_CREATE,
     );
 
-    row.set_child(image);
+    const dot = new Gtk.Box({
+      halign: Gtk.Align.END,
+      valign: Gtk.Align.END,
+      css_classes: ["tangram-dot"],
+      visible: Boolean(isHibernated?.(page)),
+    });
+    row._dot = dot;
+
+    const overlay = new Gtk.Overlay({
+      child: image,
+    });
+    overlay.add_overlay(dot);
+
+    const gesture = new Gtk.GestureClick({
+      button: Gdk.BUTTON_SECONDARY,
+    });
+    gesture.connect("pressed", () => {
+      showPopover(row, page);
+    });
+    row.add_controller(gesture);
+
+    row.set_child(overlay);
     return row;
+  }
+
+  function refreshDots() {
+    for (const [page, row] of page_to_row) {
+      if (row._dot) {
+        row._dot.visible = Boolean(isHibernated?.(page));
+      }
+    }
   }
 
   function syncRows() {
@@ -58,6 +150,7 @@ export function ViewSidebar({ builder, tab_view, onNewTab, settings }) {
     }
 
     updateSelection();
+    refreshDots();
   }
 
   function updateSelection() {
@@ -80,6 +173,11 @@ export function ViewSidebar({ builder, tab_view, onNewTab, settings }) {
 
   tab_view.connect("notify::selected-page", () => {
     updateSelection();
+    refreshDots();
+  });
+
+  onHibernationChanged?.(() => {
+    refreshDots();
   });
 
   // Two-way sync: sidebar click → tab_view selection

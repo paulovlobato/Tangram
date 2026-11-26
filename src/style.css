@@ -7,3 +7,10 @@
   transform: translate(64px, -64px);
   opacity: 0;
 }
+
+.tangram-dot {
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 3px;
+  background-color: alpha(currentColor, 0.45);
+}

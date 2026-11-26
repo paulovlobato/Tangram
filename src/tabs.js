@@ -27,6 +27,23 @@ export function Tabs({
   const lastActive = new Map();
   // C: Map<instance, page> — survives hibernation since the page itself persists.
   const instancePage = new Map();
+  // E1: callbacks notified after any hibernate or wake transition.
+  const hibernationCallbacks = [];
+
+  function notifyHibernationChanged() {
+    for (const cb of hibernationCallbacks) {
+      cb();
+    }
+  }
+
+  function isHibernated(page) {
+    const child = page?.child;
+    return Boolean(
+      child &&
+        child._tangram_webview_slot &&
+        child.get_visible_child_name() === "hibernated",
+    );
+  }
 
   function onSelectedTab() {
     const tab_page = tab_view.selected_page;
@@ -45,11 +62,7 @@ export function Tabs({
 
     // C: if this page was hibernated, wake it now.
     // The tab child is a Gtk.Stack; check if its visible child is the placeholder.
-    const child = tab_page.child;
-    const isHibernated =
-      child._tangram_webview_slot &&
-      child.get_visible_child_name() === "hibernated";
-    if (isHibernated) {
+    if (isHibernated(tab_page)) {
       wakeWebView(tab_page, instance);
     }
 
@@ -190,6 +203,8 @@ export function Tabs({
 
     // Keep the tab metadata alive by preserving the page-to-instance mapping
     // (instancePage still holds instance → tab_page)
+
+    notifyHibernationChanged();
   }
 
   // C: wake a hibernated page — rebuild webview, swap placeholder back
@@ -230,6 +245,8 @@ export function Tabs({
 
     // A2: load the url
     loadWebView(webview);
+
+    notifyHibernationChanged();
   }
 
   // C: one global 60-second hibernation timer
@@ -316,7 +333,30 @@ export function Tabs({
     return Gdk.EVENT_STOP;
   });
 
+  function forceHibernate(page) {
+    if (!page) return false;
+    if (page === tab_view.selected_page) return false;
+    if (isHibernated(page)) return false;
+
+    const child = page.child;
+    if (!child || !child._tangram_webview_slot) return false;
+
+    const instance = instances.get(child.instance_id);
+    if (!instance || !instance.webview) return false;
+    if (instance.webview.is_playing_audio) return false;
+
+    hibernatePage(page, instance);
+    return true;
+  }
+
+  function onHibernationChanged(cb) {
+    hibernationCallbacks.push(cb);
+  }
+
   return {
+    isHibernated,
+    forceHibernate,
+    onHibernationChanged,
     addTab(instance) {
       const webview = buildWebView({
         instance,
