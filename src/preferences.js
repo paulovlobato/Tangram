@@ -8,7 +8,7 @@ const DEFAULT_TIMEOUT_INDEX = TIMEOUT_MINUTES.indexOf(30);
 
 export function Preferences({ application, settings }) {
   const builder = Gtk.Builder.new_from_resource(InterfacePreferences);
-  const preferences_window = builder.get_object("preferences_window");
+  const preferences_dialog = builder.get_object("preferences_dialog");
 
   const switch_rows = [
     ["sidebar", "row_sidebar"],
@@ -48,9 +48,10 @@ export function Preferences({ application, settings }) {
     present() {
       const active_window = application.get_active_window();
       if (active_window) {
-        preferences_window.set_transient_for(active_window);
+        preferences_dialog.present(active_window);
+      } else {
+        preferences_dialog.present();
       }
-      preferences_window.present();
     },
   };
 }
